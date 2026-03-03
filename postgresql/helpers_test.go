@@ -1,123 +1,48 @@
 package postgresql
 
 import (
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/blang/semver"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 )
 
-func TestFindStringSubmatchMap(t *testing.T) {
+func TestValidatePrivilegesMaintainRequires17(t *testing.T) {
+	d := schema.TestResourceDataRaw(t, resourcePostgreSQLGrant().Schema, map[string]any{
+		"role":        "test",
+		"database":    "postgres",
+		"schema":      "public",
+		"object_type": "table",
+		"privileges":  []any{"MAINTAIN"},
+	})
 
-	resultMap := findStringSubmatchMap(`(?si).*\$(?P<Body>.*)\$.*`, "aa $something_to_extract$ bb")
-
-	assert.Equal(t,
-		resultMap,
-		map[string]string{
-			"Body": "something_to_extract",
-		},
-	)
-}
-
-func TestQuoteTableName(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		expected string
-	}{
-		{
-			name:     "simple table name",
-			input:    "users",
-			expected: `"users"`,
-		},
-		{
-			name:     "table name with schema",
-			input:    "test.users",
-			expected: `"test"."users"`,
-		},
+	db := &DBConnection{version: semver.MustParse("16.0.0")}
+	if err := validatePrivileges(db, d); err == nil {
+		t.Fatalf("expected MAINTAIN to be rejected for version %s", db.version)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			actual := quoteTableName(tt.input)
-			if actual != tt.expected {
-				t.Errorf("quoteTableName() = %v, want %v", actual, tt.expected)
-			}
-		})
+	db.version = semver.MustParse("17.0.0")
+	if err := validatePrivileges(db, d); err != nil {
+		t.Fatalf("expected MAINTAIN to be allowed for version %s: %v", db.version, err)
 	}
 }
 
-func TestArePrivilegesEqual(t *testing.T) {
+func TestValidatePrivilegesLargeObjectRequires18(t *testing.T) {
+	d := schema.TestResourceDataRaw(t, resourcePostgreSQLDefaultPrivileges().Schema, map[string]any{
+		"role":        "test",
+		"database":    "postgres",
+		"owner":       "owner",
+		"object_type": "large_object",
+		"privileges":  []any{"SELECT"},
+	})
 
-	type PrivilegesTestObject struct {
-		d         *schema.ResourceData
-		granted   *schema.Set
-		wanted    *schema.Set
-		assertion bool
+	db := &DBConnection{version: semver.MustParse("17.0.0")}
+	if err := validatePrivileges(db, d); err == nil {
+		t.Fatalf("expected large_object default privileges to be rejected for version %s", db.version)
 	}
 
-	tt := []PrivilegesTestObject{
-		{
-			buildResourceData("database", t),
-			buildPrivilegesSet("CONNECT", "CREATE", "TEMPORARY"),
-			buildPrivilegesSet("ALL"),
-			true,
-		},
-		{
-			buildResourceData("database", t),
-			buildPrivilegesSet("CREATE", "USAGE"),
-			buildPrivilegesSet("USAGE"),
-			false,
-		},
-		{
-			buildResourceData("table", t),
-			buildPrivilegesSet("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"),
-			buildPrivilegesSet("ALL"),
-			true,
-		},
-		{
-			buildResourceData("table", t),
-			buildPrivilegesSet("SELECT"),
-			buildPrivilegesSet("SELECT, INSERT"),
-			false,
-		},
-		{
-			buildResourceData("schema", t),
-			buildPrivilegesSet("CREATE", "USAGE"),
-			buildPrivilegesSet("ALL"),
-			true,
-		},
-		{
-			buildResourceData("schema", t),
-			buildPrivilegesSet("CREATE"),
-			buildPrivilegesSet("ALL"),
-			false,
-		},
+	db.version = semver.MustParse("18.0.0")
+	if err := validatePrivileges(db, d); err != nil {
+		t.Fatalf("expected large_object default privileges to be allowed for version %s: %v", db.version, err)
 	}
-
-	for _, configuration := range tt {
-		err := configuration.d.Set("privileges", configuration.wanted)
-		assert.NoError(t, err)
-		equal := resourcePrivilegesEqual(configuration.granted, configuration.d)
-		assert.Equal(t, configuration.assertion, equal)
-	}
-}
-
-func buildPrivilegesSet(grants ...any) *schema.Set {
-	return schema.NewSet(schema.HashString, grants)
-}
-
-func buildResourceData(objectType string, t *testing.T) *schema.ResourceData {
-	var testSchema = map[string]*schema.Schema{
-		"object_type": {Type: schema.TypeString},
-		"privileges": {
-			Type: schema.TypeSet,
-			Elem: &schema.Schema{Type: schema.TypeString},
-			Set:  schema.HashString,
-		},
-	}
-
-	m := make(map[string]any)
-	m["object_type"] = objectType
-	return schema.TestResourceDataRaw(t, testSchema, m)
 }

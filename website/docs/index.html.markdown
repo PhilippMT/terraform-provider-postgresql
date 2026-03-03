@@ -146,6 +146,7 @@ The following arguments are supported:
   * `postgres`: Default value, use [`lib/pq`][libpq]
   * `awspostgres`: Use [GoCloud](#gocloud) for AWS
   * `gcppostgres`: Use [GoCloud](#gocloud) for GCP
+  * `awsrdsdata`: Use the AWS RDS Data API for Aurora PostgreSQL Serverless
 * `host` - (Required) The address for the postgresql server connection, see [GoCloud](#gocloud) for specific format.
 * `port` - (Optional) The port for the postgresql server connection. The default is `5432`.
 * `database` - (Optional) Database to connect to. The default is `postgres`.
@@ -184,6 +185,13 @@ The following arguments are supported:
 * `aws_rds_iam_profile` - (Optional) The AWS IAM Profile to use while using AWS RDS IAM Auth.
 * `aws_rds_iam_region` - (Optional) The AWS region to use while using AWS RDS IAM Auth.
 * `aws_rds_iam_provider_role_arn` - (Optional) AWS IAM role to assume while using AWS RDS IAM Auth.
+* `aws_rds_data_api_resource_arn` - (Optional) ARN of the Aurora cluster or workgroup to target when `scheme` is `awsrdsdata`.
+* `aws_rds_data_api_secret_arn` - (Optional) Secrets Manager ARN containing database credentials for the Data API.
+* `aws_rds_data_api_region` - (Optional) Region for the Data API calls. Defaults to `aws_rds_iam_region` when unset.
+* `aws_rds_data_api_profile` - (Optional) AWS shared config profile for the Data API. Defaults to `aws_rds_iam_profile` when unset.
+* `aws_rds_data_api_schema` - (Optional) Default schema passed to the Data API statements.
+* `aws_rds_data_api_endpoint` - (Optional) Custom endpoint override for the Data API.
+* `aws_rds_data_api_role_arn` - (Optional) IAM role to assume before calling the Data API.
 * `azure_identity_auth` - (Optional) If set to `true`, call the Azure OAuth token endpoint for temporary token
 * `azure_tenant_id` - (Optional) (Required if `azure_identity_auth` is `true`) Azure tenant ID [read more](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/client_config.html)
 
@@ -205,6 +213,20 @@ provider "postgresql" {
   password = "test1234"
 
   superuser = false
+}
+```
+
+### AWS RDS Data API
+
+To manage Aurora PostgreSQL Serverless through the RDS Data API, set `scheme` to `awsrdsdata` and supply the required ARNs.
+
+```hcl
+provider "postgresql" {
+  scheme                        = "awsrdsdata"
+  aws_rds_data_api_resource_arn = "arn:aws:rds:us-east-1:111111111111:cluster:example"
+  aws_rds_data_api_secret_arn   = "arn:aws:secretsmanager:us-east-1:111111111111:secret:example"
+  aws_rds_data_api_region       = "us-east-1"
+  aws_rds_data_api_profile      = "default"
 }
 ```
 
@@ -290,6 +312,10 @@ resource postgresql_database "test_db" {
   name = "test_db"
 }
 ```
+
+### PostgreSQL 17 and 18
+
+The provider recognises PostgreSQL 17 and 18 capabilities, including the `MAINTAIN` privilege on tables and default privileges for large objects (PostgreSQL 18+).
 
 ### Azure
 

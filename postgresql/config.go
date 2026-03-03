@@ -46,6 +46,8 @@ const (
 	featureServer
 	featureCreateRoleSelfGrant
 	featureSecurityLabel
+	featureMaintainPrivilege
+	featureDefaultPrivilegesLargeObject
 )
 
 var (
@@ -122,6 +124,10 @@ var (
 		// https://www.postgresql.org/docs/16/release-16.html#RELEASE-16-PRIVILEGES
 		featureCreateRoleSelfGrant: semver.MustParseRange(">=16.0.0"),
 		featureSecurityLabel:       semver.MustParseRange(">=11.0.0"),
+		// Table-level MAINTAIN privilege
+		featureMaintainPrivilege: semver.MustParseRange(">=17.0.0"),
+		// Default privileges for large objects
+		featureDefaultPrivilegesLargeObject: semver.MustParseRange(">=18.0.0"),
 	}
 )
 
@@ -172,6 +178,13 @@ type Config struct {
 	Port                            int
 	Username                        string
 	Password                        string
+	AWSDataAPIResourceArn           string
+	AWSDataAPISecretArn             string
+	AWSDataAPIRegion                string
+	AWSDataAPISchema                string
+	AWSDataAPIProfile               string
+	AWSDataAPIEndpoint              string
+	AWSDataAPIRoleArn               string
 	DatabaseUsername                string
 	Superuser                       bool
 	SSLMode                         string
@@ -269,6 +282,39 @@ func (c *Config) connStr(database string) string {
 	return connStr
 }
 
+func (c *Config) dataAPIDSN(database string) (string, error) {
+	if c.AWSDataAPIResourceArn == "" || c.AWSDataAPISecretArn == "" {
+		return "", fmt.Errorf("aws_rds_data_api_resource_arn and aws_rds_data_api_secret_arn must be set when scheme is awsrdsdata")
+	}
+
+	u := &url.URL{
+		Scheme: "rdsdata",
+		Host:   "aws",
+		Path:   "/" + database,
+	}
+
+	values := url.Values{}
+	values.Set("resource_arn", c.AWSDataAPIResourceArn)
+	values.Set("secret_arn", c.AWSDataAPISecretArn)
+	if c.AWSDataAPIRegion != "" {
+		values.Set("region", c.AWSDataAPIRegion)
+	}
+	if c.AWSDataAPISchema != "" {
+		values.Set("schema", c.AWSDataAPISchema)
+	}
+	if c.AWSDataAPIProfile != "" {
+		values.Set("profile", c.AWSDataAPIProfile)
+	}
+	if c.AWSDataAPIEndpoint != "" {
+		values.Set("endpoint", c.AWSDataAPIEndpoint)
+	}
+	if c.AWSDataAPIRoleArn != "" {
+		values.Set("role_arn", c.AWSDataAPIRoleArn)
+	}
+	u.RawQuery = values.Encode()
+	return u.String(), nil
+}
+
 func (c *Config) getDatabaseUsername() string {
 	if c.DatabaseUsername != "" {
 		return c.DatabaseUsername
@@ -284,6 +330,13 @@ func (c *Client) Connect() (*DBConnection, error) {
 	defer dbRegistryLock.Unlock()
 
 	dsn := c.config.connStr(c.databaseName)
+	if c.config.Scheme == "awsrdsdata" {
+		var err error
+		dsn, err = c.config.dataAPIDSN(c.databaseName)
+		if err != nil {
+			return nil, err
+		}
+	}
 	conn, found := dbRegistry[dsn]
 	if !found {
 
@@ -291,6 +344,8 @@ func (c *Client) Connect() (*DBConnection, error) {
 		var err error
 		if c.config.Scheme == "postgres" {
 			db, err = sql.Open(proxyDriverName, dsn)
+		} else if c.config.Scheme == "awsrdsdata" {
+			db, err = sql.Open(rdsDataDriverName, dsn)
 		} else if c.config.Scheme == "gcppostgres" && c.config.GCPIAMImpersonateServiceAccount != "" {
 			db, err = openImpersonatedGCPDBConnection(context.Background(), dsn, c.config.GCPIAMImpersonateServiceAccount)
 		} else {

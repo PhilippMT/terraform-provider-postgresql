@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/blang/semver"
+	"net/url"
 )
 
 func TestConfigConnParams(t *testing.T) {
@@ -67,5 +68,48 @@ func TestConfigConnStr(t *testing.T) {
 			t.Errorf("Config.connStr(%+v) returned %#v, want %#v", test.input, connParams, test.wantDbParams)
 		}
 
+	}
+}
+
+func TestConfigDataAPIDSN(t *testing.T) {
+	cfg := &Config{
+		AWSDataAPIResourceArn: "arn:aws:rds:us-east-1:123456789012:cluster:test",
+		AWSDataAPISecretArn:   "arn:aws:secretsmanager:us-east-1:123456789012:secret:test",
+		AWSDataAPIRegion:      "us-east-1",
+		AWSDataAPISchema:      "public",
+		AWSDataAPIProfile:     "dev",
+		AWSDataAPIEndpoint:    "https://example.com",
+		AWSDataAPIRoleArn:     "arn:aws:iam::123456789012:role/test",
+	}
+
+	dsn, err := cfg.dataAPIDSN("postgres")
+	if err != nil {
+		t.Fatalf("dataAPIDSN returned error: %v", err)
+	}
+
+	parsed, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatalf("failed to parse DSN: %v", err)
+	}
+
+	if parsed.Scheme != "rdsdata" {
+		t.Fatalf("unexpected scheme %s", parsed.Scheme)
+	}
+
+	values := parsed.Query()
+	checks := map[string]string{
+		"resource_arn": cfg.AWSDataAPIResourceArn,
+		"secret_arn":   cfg.AWSDataAPISecretArn,
+		"region":       cfg.AWSDataAPIRegion,
+		"schema":       cfg.AWSDataAPISchema,
+		"profile":      cfg.AWSDataAPIProfile,
+		"endpoint":     cfg.AWSDataAPIEndpoint,
+		"role_arn":     cfg.AWSDataAPIRoleArn,
+	}
+
+	for key, expected := range checks {
+		if got := values.Get(key); got != expected {
+			t.Fatalf("query param %s = %s, want %s", key, got, expected)
+		}
 	}
 }

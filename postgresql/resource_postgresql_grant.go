@@ -27,12 +27,13 @@ var allowedObjectTypes = []string{
 }
 
 var objectTypes = map[string]string{
-	"table":    "r",
-	"sequence": "S",
-	"function": "f",
-	"routine":  "f",
-	"type":     "T",
-	"schema":   "n",
+	"table":        "r",
+	"sequence":     "S",
+	"function":     "f",
+	"routine":      "f",
+	"type":         "T",
+	"schema":       "n",
+	"large_object": "L",
 }
 
 type ResourceSchemeGetter func(string) any
@@ -164,7 +165,7 @@ func resourcePostgreSQLGrantCreateOrUpdate(db *DBConnection, d *schema.ResourceD
 	if d.Get("objects").(*schema.Set).Len() != 1 && (objectType == "foreign_data_wrapper" || objectType == "foreign_server") {
 		return fmt.Errorf("one element must be specified in `objects` when `object_type` is `foreign_data_wrapper` or `foreign_server`")
 	}
-	if err := validatePrivileges(d); err != nil {
+	if err := validatePrivileges(db, d); err != nil {
 		return err
 	}
 
