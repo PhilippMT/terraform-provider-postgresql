@@ -37,6 +37,7 @@ func Provider() *schema.Provider {
 					"postgres",
 					"awspostgres",
 					"gcppostgres",
+					"awsrdsdata",
 				}, false),
 			},
 			"host": {
@@ -97,6 +98,55 @@ func Provider() *schema.Provider {
 				Optional:    true,
 				Default:     "",
 				Description: "AWS IAM role to assume for IAM auth",
+			},
+
+			"aws_rds_data_api_resource_arn": {
+				Type:        schema.TypeString,
+				Optional:    true,
+				Default:     "",
+				Description: "AWS RDS cluster or workgroup ARN when using the RDS Data API (scheme=awsrdsdata)",
+			},
+
+			"aws_rds_data_api_secret_arn": {
+				Type:        schema.TypeString,
+				Optional:    true,
+				Default:     "",
+				Description: "AWS Secrets Manager ARN that stores database credentials for the RDS Data API",
+			},
+
+			"aws_rds_data_api_region": {
+				Type:        schema.TypeString,
+				Optional:    true,
+				Default:     "",
+				Description: "AWS region to use for the RDS Data API (defaults to aws_rds_iam_region when empty)",
+			},
+
+			"aws_rds_data_api_schema": {
+				Type:        schema.TypeString,
+				Optional:    true,
+				Default:     "",
+				Description: "Default schema passed to the RDS Data API",
+			},
+
+			"aws_rds_data_api_profile": {
+				Type:        schema.TypeString,
+				Optional:    true,
+				Default:     "",
+				Description: "AWS shared config profile to load credentials for the RDS Data API (defaults to aws_rds_iam_profile when empty)",
+			},
+
+			"aws_rds_data_api_endpoint": {
+				Type:        schema.TypeString,
+				Optional:    true,
+				Default:     "",
+				Description: "Custom endpoint override for the RDS Data API",
+			},
+
+			"aws_rds_data_api_role_arn": {
+				Type:        schema.TypeString,
+				Optional:    true,
+				Default:     "",
+				Description: "AWS IAM role to assume before calling the RDS Data API",
 			},
 
 			"azure_identity_auth": {
@@ -346,6 +396,16 @@ func providerConfigure(d *schema.ResourceData) (any, error) {
 	host := d.Get("host").(string)
 	port := d.Get("port").(int)
 	username := d.Get("username").(string)
+	scheme := d.Get("scheme").(string)
+
+	dataAPIRegion := d.Get("aws_rds_data_api_region").(string)
+	if dataAPIRegion == "" {
+		dataAPIRegion = d.Get("aws_rds_iam_region").(string)
+	}
+	dataAPIProfile := d.Get("aws_rds_data_api_profile").(string)
+	if dataAPIProfile == "" {
+		dataAPIProfile = d.Get("aws_rds_iam_profile").(string)
+	}
 
 	var password string
 	if d.Get("aws_rds_iam_auth").(bool) {
@@ -371,12 +431,25 @@ func providerConfigure(d *schema.ResourceData) (any, error) {
 		password = d.Get("password").(string)
 	}
 
+	if scheme == "awsrdsdata" {
+		if d.Get("aws_rds_data_api_resource_arn").(string) == "" || d.Get("aws_rds_data_api_secret_arn").(string) == "" {
+			return nil, fmt.Errorf("aws_rds_data_api_resource_arn and aws_rds_data_api_secret_arn must be provided when using scheme awsrdsdata")
+		}
+	}
+
 	config := Config{
-		Scheme:                          d.Get("scheme").(string),
+		Scheme:                          scheme,
 		Host:                            host,
 		Port:                            port,
 		Username:                        username,
 		Password:                        password,
+		AWSDataAPIResourceArn:           d.Get("aws_rds_data_api_resource_arn").(string),
+		AWSDataAPISecretArn:             d.Get("aws_rds_data_api_secret_arn").(string),
+		AWSDataAPIRegion:                dataAPIRegion,
+		AWSDataAPISchema:                d.Get("aws_rds_data_api_schema").(string),
+		AWSDataAPIProfile:               dataAPIProfile,
+		AWSDataAPIEndpoint:              d.Get("aws_rds_data_api_endpoint").(string),
+		AWSDataAPIRoleArn:               d.Get("aws_rds_data_api_role_arn").(string),
 		DatabaseUsername:                d.Get("database_username").(string),
 		Superuser:                       d.Get("superuser").(bool),
 		SSLMode:                         sslMode,

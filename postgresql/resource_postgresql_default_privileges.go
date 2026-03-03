@@ -56,8 +56,9 @@ func resourcePostgreSQLDefaultPrivileges() *schema.Resource {
 					"routine",
 					"type",
 					"schema",
+					"large_object",
 				}, false),
-				Description: "The PostgreSQL object type to set the default privileges on (one of: table, sequence, function, routine, type, schema)",
+				Description: "The PostgreSQL object type to set the default privileges on (one of: table, sequence, function, routine, type, schema, large_object)",
 			},
 			"privileges": {
 				Type:        schema.TypeSet,
@@ -87,12 +88,28 @@ func resourcePostgreSQLDefaultPrivilegesRead(db *DBConnection, d *schema.Resourc
 			db.version,
 		)
 	}
+	if objectType == "large_object" {
+		if !db.featureSupported(featureDefaultPrivilegesLargeObject) {
+			return fmt.Errorf("object type LARGE_OBJECT is not supported for this Postgres version (%s)", db.version)
+		}
+		if pgSchema != "" {
+			return fmt.Errorf("cannot specify `schema` when `object_type` is `large_object`")
+		}
+	}
 
 	if objectType == "routine" && !db.featureSupported(featureRoutine) {
 		return fmt.Errorf(
 			"object type ROUTINE is not supported for this Postgres version (%s)",
 			db.version,
 		)
+	}
+	if objectType == "large_object" {
+		if !db.featureSupported(featureDefaultPrivilegesLargeObject) {
+			return fmt.Errorf("object type LARGE_OBJECT is not supported for this Postgres version (%s)", db.version)
+		}
+		if pgSchema != "" {
+			return fmt.Errorf("cannot specify `schema` when `object_type` is `large_object`")
+		}
 	}
 
 	exists, err := checkRoleDBSchemaExists(db, d)
@@ -133,12 +150,20 @@ func resourcePostgreSQLDefaultPrivilegesCreate(db *DBConnection, d *schema.Resou
 			db.version,
 		)
 	}
+	if objectType == "large_object" {
+		if !db.featureSupported(featureDefaultPrivilegesLargeObject) {
+			return fmt.Errorf("object type LARGE_OBJECT is not supported for this Postgres version (%s)", db.version)
+		}
+		if pgSchema != "" {
+			return fmt.Errorf("cannot specify `schema` when `object_type` is `large_object`")
+		}
+	}
 
 	if d.Get("with_grant_option").(bool) && strings.ToLower(d.Get("role").(string)) == "public" {
 		return fmt.Errorf("with_grant_option cannot be true for role 'public'")
 	}
 
-	if err := validatePrivileges(d); err != nil {
+	if err := validatePrivileges(db, d); err != nil {
 		return err
 	}
 

@@ -251,7 +251,7 @@ func sliceContainsStr(haystack []string, needle string) bool {
 // see: https://www.postgresql.org/docs/current/sql-grant.html
 var allowedPrivileges = map[string][]string{
 	"database":             {"ALL", "CREATE", "CONNECT", "TEMPORARY"},
-	"table":                {"ALL", "SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"},
+	"table":                {"ALL", "SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"},
 	"sequence":             {"ALL", "USAGE", "SELECT", "UPDATE"},
 	"schema":               {"ALL", "CREATE", "USAGE"},
 	"function":             {"ALL", "EXECUTE"},
@@ -261,10 +261,11 @@ var allowedPrivileges = map[string][]string{
 	"foreign_data_wrapper": {"ALL", "USAGE"},
 	"foreign_server":       {"ALL", "USAGE"},
 	"column":               {"ALL", "SELECT", "INSERT", "UPDATE", "REFERENCES"},
+	"large_object":         {"ALL", "SELECT", "UPDATE"},
 }
 
 // validatePrivileges checks that privileges to apply are allowed for this object type.
-func validatePrivileges(d *schema.ResourceData) error {
+func validatePrivileges(db *DBConnection, d *schema.ResourceData) error {
 	objectType := d.Get("object_type").(string)
 	privileges := d.Get("privileges").(*schema.Set).List()
 
@@ -273,9 +274,16 @@ func validatePrivileges(d *schema.ResourceData) error {
 		return fmt.Errorf("unknown object type %s", objectType)
 	}
 
+	if objectType == "large_object" && db != nil && !db.featureSupported(featureDefaultPrivilegesLargeObject) {
+		return fmt.Errorf("object type %s is supported for PostgreSQL version 18 or newer (current %s)", objectType, db.version)
+	}
+
 	for _, priv := range privileges {
 		if !sliceContainsStr(allowed, priv.(string)) {
 			return fmt.Errorf("%s is not an allowed privilege for object type %s", priv, objectType)
+		}
+		if strings.ToUpper(priv.(string)) == "MAINTAIN" && db != nil && !db.featureSupported(featureMaintainPrivilege) {
+			return fmt.Errorf("privilege MAINTAIN requires PostgreSQL version 17 or newer (current %s)", db.version)
 		}
 	}
 	return nil
